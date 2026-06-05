@@ -1,65 +1,144 @@
 import Image from "next/image";
+import Link from "next/link";
+import { getUsers, type SortField, type UsersQuery } from "./lib/api";
+import RoleBadge from "./components/RoleBadge";
+import Toolbar from "./components/Toolbar";
+import Pagination from "./components/Pagination";
 
-export default function Home() {
+const DEFAULT_SIZE = 12;
+const SORT_FIELDS = ["firstName", "lastName", "age", "email"];
+
+type SearchParams = {
+  q?: string;
+  filter?: string;
+  sort?: string;
+  order?: string;
+  page?: string;
+  size?: string;
+};
+
+function buildQuery(
+  sp: SearchParams,
+): UsersQuery & { page: number; pageSize: number } {
+  const page = Math.max(1, Number(sp.page) || 1);
+  const pageSize = Number(sp.size) || DEFAULT_SIZE;
+
+  const [filterKey, filterValue] = (sp.filter ?? "").split(":");
+  const sortBy = SORT_FIELDS.includes(sp.sort ?? "")
+    ? (sp.sort as SortField)
+    : undefined;
+
+  return {
+    search: sp.q?.trim() || undefined,
+    filterKey:
+      filterKey === "gender" || filterKey === "role" ? filterKey : undefined,
+    filterValue: filterValue || undefined,
+    sortBy,
+    order: sp.order === "desc" ? "desc" : "asc",
+    limit: pageSize,
+    skip: (page - 1) * pageSize,
+    page,
+    pageSize,
+  };
+}
+
+export default async function Dashboard({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const sp = await searchParams;
+  const query = buildQuery(sp);
+  const { users, total } = await getUsers(query);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="mx-auto w-full max-w-6xl px-6 py-10">
+      <header className="mb-8">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
+          Users
+        </h1>
+        <p className="mt-1 text-sm text-zinc-500">
+          {total} {total === 1 ? "person" : "people"} in the directory · data
+          from dummyjson.com
+        </p>
+      </header>
+
+      <div className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+        <div className="border-b border-zinc-100 p-4">
+          <Toolbar />
+        </div>
+
+        {users.length === 0 ? (
+          <p className="p-12 text-center text-sm text-zinc-500">
+            Nobody matches that. Try a different search or reset the filters.
           </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-zinc-400">
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Contact</th>
+                  <th className="px-4 py-3 font-medium">Company</th>
+                  <th className="px-4 py-3 font-medium">Location</th>
+                  <th className="px-4 py-3 font-medium">Age</th>
+                  <th className="px-4 py-3 font-medium">Role</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {users.map((u) => (
+                  <tr key={u.id} className="group hover:bg-zinc-50">
+                    <td className="px-4 py-3">
+                      <Link
+                        href={`/users/${u.id}`}
+                        className="flex items-center gap-3"
+                      >
+                        <Image
+                          src={u.image}
+                          alt=""
+                          width={36}
+                          height={36}
+                          className="rounded-full bg-zinc-100"
+                        />
+                        <div>
+                          <div className="font-medium text-zinc-900 group-hover:underline">
+                            {u.firstName} {u.lastName}
+                          </div>
+                          <div className="text-zinc-500">{u.email}</div>
+                        </div>
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3 text-zinc-600 tabular-nums">
+                      {u.phone}
+                    </td>
+                    <td className="px-4 py-3 text-zinc-600">
+                      <div className="text-zinc-900">{u.company.title}</div>
+                      <div className="text-zinc-500">{u.company.name}</div>
+                    </td>
+                    <td className="px-4 py-3 text-zinc-600">
+                      {u.address.city}, {u.address.stateCode}
+                    </td>
+                    <td className="px-4 py-3 text-zinc-600 tabular-nums">
+                      {u.age}
+                    </td>
+                    <td className="px-4 py-3">
+                      <RoleBadge role={u.role} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="border-t border-zinc-100 p-4">
+          <Pagination
+            page={query.page}
+            pageSize={query.pageSize}
+            total={total}
+          />
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }

@@ -1,36 +1,84 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+Дашборд пользователей
 
-## Getting Started
+Небольшой дашборд поверх [API пользователей dummyjson](https://dummyjson.com/docs/users):
+список людей с поиском, фильтрами, сортировкой и пагинацией, плюс отдельная
+страница с подробностями по каждому.
 
-First, run the development server:
+Что умеет
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Список (`/`) - таблица пользователей: аватар, имя, email, телефон,
+должность/компания, локация, возраст и роль.
+Поиск - по имени/email/username (с дебаунсом).
+Фильтр - по полу или роли.
+Сортировка - по имени, фамилии, возрасту или email, по возрастанию/убыванию.
+Пагинация - назад/вперёд и выбор размера страницы (12 / 24 / 48).
+Детальная страница (`/users/[id]`) - полная карточка, разбитая на блоки
+«Контакты», «Личное», «Компания» и «Адрес»; аккуратный 404 для несуществующих id.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Всё состояние списка живёт в URL (`?q=…&filter=…&sort=…&order=…&page=…&size=…`),
+поэтому любой вид можно расшарить ссылкой, и он переживает обновление страницы
+и кнопку «назад».
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Почему сделано именно так
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Next.js App Router, данные грузятся на сервере. Страницы списка и детальной -
+это async Server Components, которые ходят в API напрямую. Браузер с dummyjson не
+общается, нет клиентского спиннера на первичной загрузке, разметка приходит готовой.
+Клиентскими компонентами сделано только то, чему реально нужна интерактивность -
+тулбар и контролы пагинации.
 
-## Learn More
+Фильтрация/сортировка/пагинация - на сервере, а не в браузере. Датасет - 208
+пользователей; было бы проще вытянуть всех и фильтровать в JS. Я вместо этого отдал
+это API (`limit`/`skip`/`sortBy`/`order` плюс эндпоинты `search` и `filter`), чтобы
+подход не развалился, если справочник вырастет до тысяч строк - клиент всегда грузит
+только одну страницу.
 
-To learn more about Next.js, take a look at the following resources:
+Состояние в URL, а не в React-стейте. Тулбар просто переписывает query-строку и
+даёт Server Component перерендериться. Это один источник правды, любой вид ссылочный,
+и не нужно синхронизировать клиентский и серверный стейт.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`select` обрезает payload. Список запрашивает только те ~10 полей, что показывает
+таблица, а не весь (большой) объект пользователя. Детальная страница тянет всё
+целиком.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Кэширование. Ответы API кэшируются на час (`next.revalidate`). Данные - это
+статичный демо-набор, нет смысла дёргать API на каждое нажатие клавиши или смену
+страницы.
 
-## Deploy on Vercel
+Компромисс, который стоит назвать вслух
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+dummyjson отдаёт поиск (`/users/search`) и фильтр (`/users/filter`) как два
+отдельных эндпоинта, и их нельзя совместить - а фильтр принимает только одну пару
+`key`/`value`. Поэтому в интерфейсе поиск и фильтр взаимоисключающие: выбор
+фильтра сбрасывает поиск и наоборот. Чтобы это было честно, я свёл пол и роль в один
+выпадающий список «Filter» (он маппится в одну пару key/value). Сортировка и
+пагинация работают поверх любого из режимов, потому что все три эндпоинта принимают
+эти параметры. Будь это реальный бэкенд - я бы сделал один эндпоинт, принимающий все
+ограничения сразу, и убрал это «или-или».
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Структура
+
+app/
+page.tsx # дашборд (сервер) - читает URL-параметры, грузит данные, рисует таблицу
+loading.tsx # скелетон на время загрузки списка
+error.tsx # фолбэк, если запрос к API упал
+lib/api.ts # типизированный клиент API + тип User
+components/
+Toolbar.tsx # поиск / фильтр / сортировка (клиент) - пишет в URL
+Pagination.tsx # страница и размер страницы (клиент)
+RoleBadge.tsx # маленький бейдж роли, общий
+users/[id]/
+page.tsx # детальная (сервер)
+not-found.tsx # 404 для неизвестных id
+
+Стек
+
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4. Никаких лишних
+зависимостей сверх того, что ставит `create-next-app` - задача не требовала
+библиотеки для запросов или UI-кита.
+
+Известный нюанс
+
+При `notFound()` под стримингом Next 16 отдаёт контент страницы 404, но HTTP-статус
+остаётся 200. Сам экран «User not found» показывается корректно. Для реального
+проекта (SEO) это стоило бы поправить; здесь оставил как есть, чтобы не усложнять.
